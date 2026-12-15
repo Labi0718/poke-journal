@@ -40,18 +40,23 @@ async function match(source){
  if(busy)return null;busy=true;
  try{
  const {ort,main,aux,v,d}=await load();
- const scores=new Float32Array(1025),extra=new Float32Array(151);
+ const scores=new Float32Array(1025),extra=new Float32Array(151),views=[];
  for(const zoom of [1,.65]){
  const p=pixels(source,zoom);
  const a=await predict(ort,main,p,v.processor.image_mean,v.processor.image_std);
  const b=await predict(ort,aux,p,[.485,.456,.406],[.229,.224,.225]);
- a.forEach((s,i)=>{scores[i]=Math.max(scores[i],s)});
+ views.push(a); a.forEach((s,i)=>{scores[i]=Math.max(scores[i],s)});
  b.forEach((s,i)=>{const id=d[i]?.id;if(id>=1&&id<=151)extra[id-1]=Math.max(extra[id-1],s)});
  }
  // Auxiliary model only reranks species already supported by the full model.
  const ranked=Array.from(scores,(s,i)=>({id:i+1,score:i<151?s*(.8+.4*extra[i]):s}));
  ranked.sort((a,b)=>b.score-a.score);
- return ranked[0].score>=.08?ranked.slice(0,5):null;
+ const best=ranked[0], second=ranked[1], i=best.id-1;
+ const peak=scores[i], support=views.filter(a=>a[i]>=.20 && a[i]>=Math.max(...a)*.8).length;
+ // Conservative rejection of unknown inputs; thresholds require real-world calibration.
+ if(peak<.70 || best.score-second.score<.25 || support<2) return null;
+ if(i<151 && extra[i]<.35 && peak<.90) return null;
+ return [best];
  }finally{busy=false}
 }
 return {load,match};

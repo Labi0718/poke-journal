@@ -5,13 +5,12 @@ POKE JOURNAL v1.25 — GitHub 전용 배포 (GitHub Pages + 비공개 Gist 저�
 2. 1~2분 뒤 https://labi0718.github.io/poke-journal/ 에서 열립니다.
 3. config.js의 PJ_SERVER는 비워 두세요. 비어 있으면 Gist 저장 모드로 동작합니다.
 
-로그인 (GitHub 토큰)
-1. https://github.com/settings/personal-access-tokens/new 에서 Fine-grained 토큰 생성
-   - Repository access: Public repositories (저장소 권한 불필요)
-   - Account permissions > Gists: Read and write  (이것만 켜면 됩니다)
-2. 앱 로그인 화면: 트레이너 이름(표시용) + GitHub 토큰 입력.
-3. 처음 로그인하면 "Poke Journal data (do not edit)"라는 비공개(secret) Gist가 자동으로 만들어지고,
-   이후 모든 기기에서 같은 토큰으로 로그인하면 같은 기록을 불러옵니다.
+로그인 (트레이너 인증 코드 = GitHub 토큰)
+1. 로그인 화면의 "트레이너 인증코드 발급받기" 버튼 → 안내창 → GitHub에서 발급.
+   (https://github.com/settings/tokens/new?scopes=gist 로 열리며 gist 권한만 체크됨. Expiration: No expiration 권장)
+2. 트레이너 이름(표시용) + 발급받은 코드(ghp_…)로 로그인.
+3. 처음 로그인하면 사용자 본인 GitHub 계정에 "Poke Journal data (do not edit)" 비공개(secret) Gist가 만들어지고,
+   같은 코드로 다른 기기에서 로그인하면 같은 기록을 불러옵니다. 사용자마다 각자 GitHub 계정이 필요합니다.
 
 주의
 - 토큰은 브라우저 localStorage에 저장됩니다(로그인 유지 해제 시 sessionStorage). 본인 기기에서만 쓰세요.

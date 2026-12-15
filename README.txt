@@ -1,6 +1,24 @@
-POKE JOURNAL v1.24 — experimental build
+POKE JOURNAL v1.25 — GitHub 전용 배포 (GitHub Pages + 비공개 Gist 저장)
 
-1. GitHub Pages: upload website files at repository root, enable Pages from main/root. Do not upload database credentials. .nojekyll included.
-2. Create a PostgreSQL database (e.g. Supabase). Create a Render Node web service from this repository, Root Directory server, Build Command npm install, Start Command npm start. Set DATABASE_URL to PostgreSQL connection string and SITE_ORIGIN to https://YOURNAME.github.io (origin only, no repository path). Use HTTPS. Set config.js PJ_SERVER to Render HTTPS URL and deploy Pages again. Database tables are created on startup. No Firebase authentication/hosting needed. Existing Firebase records are not migrated. Sessions expire after 30 days. No password recovery yet. Same name allowed, same name/password combination rejected; unique numeric ID assigned by database. Up to 100 accounts per identical name as abuse safeguard. Account API is not an image AI API.
-3. Open deployed build-scanner.html and click Build. It downloads public sprite/art references for species 1–1025 and computes local visual vectors. Save generated scanner-data.json next to index.html, upload to Pages. Check missing IDs shown by builder. The dataset is NOT included because outbound downloads were unavailable during build. Reference matching is experimental, not a trained AI. Use cropped images on plain background; arbitrary plush, screenshots and poses may fail or misidentify. No images sent to inference server. Do not rely on automatic registration until tested. Existing manual registration remains.
-4. Test two accounts with same name/different passwords, duplicate rejection, logout, reload, cross-device save/load, and scanner before sharing. Concurrent edits to the same journal record may overwrite; live sync not implemented. Existing PokéAPI calls for ordinary dex details remain. Free hosting/database quotas apply. No production security audit performed.
+배포
+1. 이 저장소 Settings > Pages > Source: "Deploy from a branch", Branch: main / (root) 선택 후 Save.
+2. 1~2분 뒤 https://labi0718.github.io/poke-journal/ 에서 열립니다.
+3. config.js의 PJ_SERVER는 비워 두세요. 비어 있으면 Gist 저장 모드로 동작합니다.
+
+로그인 (GitHub 토큰)
+1. https://github.com/settings/personal-access-tokens/new 에서 Fine-grained 토큰 생성
+   - Repository access: Public repositories (저장소 권한 불필요)
+   - Account permissions > Gists: Read and write  (이것만 켜면 됩니다)
+2. 앱 로그인 화면: 트레이너 이름(표시용) + GitHub 토큰 입력.
+3. 처음 로그인하면 "Poke Journal data (do not edit)"라는 비공개(secret) Gist가 자동으로 만들어지고,
+   이후 모든 기기에서 같은 토큰으로 로그인하면 같은 기록을 불러옵니다.
+
+주의
+- 토큰은 브라우저 localStorage에 저장됩니다(로그인 유지 해제 시 sessionStorage). 본인 기기에서만 쓰세요.
+- 토큰을 절대 저장소 파일(config.js 등)에 넣지 마세요. 공개 저장소라 누구나 볼 수 있습니다.
+- secret Gist는 검색에 나오지 않지만 주소를 아는 사람은 볼 수 있습니다.
+- 두 기기에서 동시에 수정하면 나중에 저장한 쪽이 이깁니다. 다른 기기에서 쓴 뒤에는 새로고침하세요.
+- 저장은 수정 후 약 1.5초 뒤 한꺼번에 전송됩니다. GitHub API 한도(시간당 5,000회) 안에서 충분합니다.
+
+스캐너 (선택)
+build-scanner.html을 배포된 사이트에서 열고 Build → 받은 scanner-data.json을 index.html 옆에 커밋.

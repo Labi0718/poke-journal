@@ -1,0 +1,29 @@
+name: Install ONNX model assets
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pokemon-onnx-models
+          run-id: 49465056164
+          github-token: ${{ github.token }}
+          path: models
+      - run: |
+          ls -lh models
+          python - <<'PY'
+          import json, pathlib
+          for p in pathlib.Path('models').glob('*.json'):
+              d=json.loads(p.read_text())
+              print(p, str(d)[:2500])
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add models
+          git commit -m 'Install validated Pokemon ONNX model assets'
+          git push

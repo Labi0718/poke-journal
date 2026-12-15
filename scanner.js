@@ -36,6 +36,52 @@ async function predict(ort,s,p,mean,std){
  const max=Math.max(...x),sum=x.reduce((a,b)=>a+Math.exp(b-max),0);
  return x.map(v=>Math.exp(v-max)/sum);
 }
+
+const formCache=new Map();
+async function formData(id){
+ if(!formCache.has(id))formCache.set(id,(async()=>{
+ const get=async url=>{const r=await fetch(url,{signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('FORM_API');return r.json()};
+ const species=await get('https://pokeapi.co/api/v2/pokemon-species/'+id);
+ const groups=await Promise.allSettled(species.varieties.map(async v=>{
+ const p=await get(v.pokemon.url), a=p.sprites?.other?.['official-artwork']||{};
+ return [['front_default',false,false],['front_shiny',true,false],['front_female',false,true],['front_shiny_female',true,true]].filter(([k])=>a[k]).map(([k,shiny,female])=>({id,formId:p.id,shiny,female,image:a[k],name:p.name}));
+ }));
+ return groups.flatMap(g=>g.status==='fulfilled'?g.value:[]);
+ })().catch(e=>{formCache.delete(id);throw e}));
+ return formCache.get(id);
+}
+function descriptor(source){
+ const c=document.createElement('canvas');c.width=c.height=96;
+ const ctx=c.getContext('2d',{willReadFrequently:true});
+ const w=source.naturalWidth||source.videoWidth||source.width,h=source.naturalHeight||source.videoHeight||source.height;
+ ctx.drawImage(source,0,0,w,h,0,0,96,96);
+ const p=ctx.getImageData(0,0,96,96).data, mask=new Uint8Array(9216), corners=[0,95,9120,9215].map(i=>[p[i*4],p[i*4+1],p[i*4+2]]);
+ let x0=96,y0=96,x1=-1,y1=-1;
+ for(let i=0;i<9216;i++){let j=i*4,r=p[j],g=p[j+1],b=p[j+2];if(p[j+3]<100||corners.some(a=>Math.hypot(r-a[0],g-a[1],b-a[2])<32)&&p[3]>200)continue;mask[i]=1;let x=i%96,y=i/96|0;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+ if(x1-x0<5||y1-y0<5)return null;
+ const hist=new Float32Array(64), shape=new Float32Array(36), color=new Float32Array(108), counts=new Float32Array(36);let n=0;
+ for(let i=0;i<9216;i++)if(mask[i]){let j=i*4,r=p[j]/255,g=p[j+1]/255,b=p[j+2]/255;let x=Math.min(5,Math.floor((i%96-x0)*6/(x1-x0+1))),y=Math.min(5,Math.floor(((i/96|0)-y0)*6/(y1-y0+1))),k=y*6+x;hist[(Math.min(3,r*4|0)*4+Math.min(3,g*4|0))*4+Math.min(3,b*4|0)]++;shape[k]++;counts[k]++;color[k*3]+=r;color[k*3+1]+=g;color[k*3+2]+=b;n++}
+ if(n<80)return null;
+ for(let i=0;i<64;i++)hist[i]/=n;
+ for(let k=0;k<36;k++){shape[k]=Math.min(1,shape[k]*36/((x1-x0+1)*(y1-y0+1)));for(let j=0;j<3;j++)color[k*3+j]/=counts[k]||1}
+ return {hist,shape,color};
+}
+function similarity(a,b){
+ let h=0,s=0,c=0,n=0;for(let i=0;i<64;i++)h+=Math.min(a.hist[i],b.hist[i]);
+ for(let i=0;i<36;i++){s+=Math.abs(a.shape[i]-b.shape[i]);let w=Math.min(a.shape[i],b.shape[i]);n+=w;for(let j=0;j<3;j++)c+=w*Math.abs(a.color[i*3+j]-b.color[i*3+j])}
+ return .45*h+.25*(1-s/36)+.30*(1-c/(3*(n||1)));
+}
+async function identifyForm(source,best){
+ const a=descriptor(source);if(!a)return {...best,formUncertain:true};
+ try{
+ const forms=await formData(best.id);
+ const ranked=(await Promise.all(forms.map(async f=>{try{const im=new Image();im.crossOrigin='anonymous';im.src=f.image;await im.decode();const b=descriptor(im);return b?{...f,formScore:similarity(a,b)}:null}catch{return null}}))).filter(Boolean).sort((a,b)=>b.formScore-a.formScore);
+ const top=ranked[0],next=ranked[1];
+ if(!top||top.formScore<.65||(next&&top.formScore-next.formScore<.045))return {...best,formUncertain:true};
+ return {...best,...top};
+ }catch{return {...best,formUncertain:true}}
+}
+
 async function match(source){
  if(busy)return null;busy=true;
  try{
@@ -56,7 +102,7 @@ async function match(source){
  // Conservative rejection of unknown inputs; thresholds require real-world calibration.
  if(peak<.70 || best.score-second.score<.25 || support<2) return null;
  if(i<151 && extra[i]<.35 && peak<.90) return null;
- return [best];
+ return [await identifyForm(source,best)];
  }finally{busy=false}
 }
 return {load,match};

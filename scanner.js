@@ -1,10 +1,58 @@
-// Local reference matcher: no image leaves the browser. Not a trained classifier.
-window.PJScanner=(()=>{let refs;const N=32;function feature(source){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d',{willReadFrequently:true});const w=source.videoWidth||source.naturalWidth||source.width,h=source.videoHeight||source.naturalHeight||source.height;const scale=Math.min(128/w,128/h);x.drawImage(source,(128-w*scale)/2,(128-h*scale)/2,w*scale,h*scale);const a=x.getImageData(0,0,128,128).data;let l=128,t=128,r=-1,b=-1;const bg=[a[0],a[1],a[2]];for(let y=0;y<128;y++)for(let z=0;z<128;z++){let i=(y*128+z)*4;if(a[i+3]>100&&(a[3]<100||Math.hypot(a[i]-bg[0],a[i+1]-bg[1],a[i+2]-bg[2])>45)){l=Math.min(l,z);r=Math.max(r,z);t=Math.min(t,y);b=Math.max(b,y)}}if(r-l<5||b-t<5)return null;const d=document.createElement('canvas');d.width=d.height=N;const g=d.getContext('2d');g.drawImage(c,l,t,r-l+1,b-t+1,0,0,N,N);const p=g.getImageData(0,0,N,N).data;return Array.from(p,(v,i)=>i%4===3?v:Math.round(v*p[i-i%4+3]/255));}let pending;async function load(progress=()=>{}){if(refs)return refs;if(pending)return pending;pending=(async()=>{try{const cache=await caches.open('pj-scanner-references-v2');const hit=await cache.match(new URL('./scanner-data.json',location.href));if(hit){const rows=await hit.json();if(rows.length)return refs=rows}}catch{}try{const r=await fetch('./scanner-data.json');if(r.ok){const rows=await r.json();if(Array.isArray(rows)&&rows.length)return refs=rows}}catch{}const rows=[];let next=1,done=0;async function worker(){while(next<=1025){const id=next++;for(const path of [`pokemon/${id}.png`,`pokemon/other/official-artwork/${id}.png`,`pokemon/shiny/${id}.png`]){try{const im=new Image();im.crossOrigin='anonymous';im.src='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/'+path;await im.decode();const f=feature(im);if(f)rows.push({id,f})}catch{}}progress(++done,1025)}}await Promise.all(Array.from({length:8},worker));if(!rows.length)throw Error('DATA');if(new Set(rows.map(r=>r.id)).size>=1000){try{const cache=await caches.open('pj-scanner-references-v2');await cache.put(new URL('./scanner-data.json',location.href),new Response(JSON.stringify(rows),{headers:{'Content-Type':'application/json'}}))}catch{}}return refs=rows})();try{return await pending}finally{pending=null}}async function pixelMatch(source){const f=feature(source);if(!f)return null;const data=await load();let best=Infinity,second=Infinity,id=0;const scores=new Map();for(const row of data){let sum=0;for(let i=0;i<f.length;i++)sum+=Math.abs(f[i]-row.f[i]);const score=sum/(f.length*255);scores.set(row.id,Math.min(scores.get(row.id)??Infinity,score))}for(const [k,v] of scores){if(v<best){second=best;best=v;id=k}else if(v<second)second=v}return best<.055&&second-best>.025?id:null}let modelPromise, bankPromise;
-function script(url){return new Promise((resolve,reject)=>{const el=document.createElement('script');el.src=url;el.onload=resolve;el.onerror=reject;document.head.append(el)})}
-async function model(){if(!modelPromise)modelPromise=(async()=>{if(!window.tf)await script('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');if(!window.mobilenet)await script('https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js');await tf.ready();return mobilenet.load({version:2,alpha:1})})().catch(e=>{modelPromise=null;throw e});return modelPromise}
-function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
-async function embedding(m,c){const t=m.infer(c,true);try{const a=await t.data(),n=Math.hypot(...a)||1;return Array.from(a,v=>v/n)}finally{t.dispose()}}
-async function bank(progress=()=>{}){if(!bankPromise)bankPromise=(async()=>{const m=await model();let cache;try{cache=await caches.open('pj-neural-v2');const hit=await cache.match(new URL('./neural-bank-v2.json',location.href));if(hit){const a=await hit.json();if(a.length)return a}}catch{}const out=[];let next=1,done=0;const base='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';async function worker(){while(next<=1025){const id=next++;for(const path of ['other/official-artwork/'+id+'.png','other/home/'+id+'.png','other/showdown/'+id+'.gif']){try{const im=new Image();im.crossOrigin='anonymous';im.src=base+path;await im.decode();const c=canvas(224,224),ctx=c.getContext('2d');ctx.fillStyle='#ebebeb';ctx.fillRect(0,0,224,224);const k=Math.min(224/im.naturalWidth,224/im.naturalHeight);ctx.drawImage(im,(224-im.naturalWidth*k)/2,(224-im.naturalHeight*k)/2,im.naturalWidth*k,im.naturalHeight*k);out.push({id,e:await embedding(m,c)});await tf.nextFrame()}catch(e){console.debug('Reference unavailable',id,path)}}progress(++done,1025)}}await Promise.all(Array.from({length:4},worker));if(new Set(out.map(x=>x.id)).size<900)throw Error('AI reference download incomplete');if(cache)try{await cache.put(new URL('./neural-bank-v2.json',location.href),new Response(JSON.stringify(out)))}catch{}return out})().catch(e=>{bankPromise=null;throw e});return bankPromise}
-async function match(source){const m=await model(),rows=await bank();const w=source.videoWidth||source.naturalWidth||source.width,h=source.videoHeight||source.naturalHeight||source.height;if(!w||!h)return null;const scores=new Map();for(const zoom of [1,.75,.5]){const c=canvas(224,224),ctx=c.getContext('2d');ctx.fillStyle='#ebebeb';ctx.fillRect(0,0,224,224);const sw=w*zoom,sh=h*zoom,k=Math.min(224/sw,224/sh);ctx.drawImage(source,(w-sw)/2,(h-sh)/2,sw,sh,(224-sw*k)/2,(224-sh*k)/2,sw*k,sh*k);const e=await embedding(m,c);for(const row of rows){let v=0;for(let i=0;i<e.length;i++)v+=e[i]*row.e[i];scores.set(row.id,Math.max(scores.get(row.id)??-1,v))}}const ranked=[...scores].sort((a,b)=>b[1]-a[1]);return ranked.slice(0,5).map(([id,score])=>({id,score}))}
-async function prepare(progress){return await bank(progress)}
-return {feature,load:prepare,match}})();
+// Pokemon species classifiers. No reference image matching or image uploads.
+window.PJScanner=(()=>{
+let ready, busy=false;
+const base=new URL('./models/',document.baseURI);
+const json=async f=>{const r=await fetch(new URL(f,base));if(!r.ok)throw Error(f);return r.json()};
+async function load(progress=()=>{}){
+ if(!ready)ready=(async()=>{
+ const ort=await import('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.wasm.min.mjs');
+ ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
+ ort.env.wasm.numThreads=1;
+ const [v,d]=await Promise.all([json('vit.json'),json('pokemon_labels.json')]);
+ const opts={executionProviders:['wasm'],graphOptimizationLevel:'all'};
+ progress(0,2);
+ const main=await ort.InferenceSession.create(new URL('vit.onnx',base).href,opts);
+ progress(1,2);
+ const aux=await ort.InferenceSession.create(new URL('pokemon_classifier.onnx',base).href,opts);
+ progress(2,2);
+ return {ort,main,aux,v,d};
+ })().catch(e=>{ready=null;throw e});
+ return ready;
+}
+function pixels(source,zoom){
+ const w=source.videoWidth||source.naturalWidth||source.width,h=source.videoHeight||source.naturalHeight||source.height;
+ if(!w||!h)throw Error('EMPTY_IMAGE');
+ const c=document.createElement('canvas');c.width=c.height=224;
+ const ctx=c.getContext('2d',{willReadFrequently:true});ctx.fillStyle='#fff';ctx.fillRect(0,0,224,224);
+ const sw=w*zoom,sh=h*zoom;
+ ctx.drawImage(source,(w-sw)/2,(h-sh)/2,sw,sh,0,0,224,224);
+ return ctx.getImageData(0,0,224,224).data;
+}
+async function predict(ort,s,p,mean,std){
+ const n=224*224,a=new Float32Array(n*3);
+ for(let k=0;k<3;k++)for(let i=0;i<n;i++)a[k*n+i]=(p[4*i+k]/255-mean[k])/std[k];
+ const out=await s.run({[s.inputNames[0]]:new ort.Tensor('float32',a,[1,3,224,224])});
+ const x=Array.from(out[s.outputNames[0]].data);
+ const max=Math.max(...x),sum=x.reduce((a,b)=>a+Math.exp(b-max),0);
+ return x.map(v=>Math.exp(v-max)/sum);
+}
+async function match(source){
+ if(busy)return null;busy=true;
+ try{
+ const {ort,main,aux,v,d}=await load();
+ const scores=new Float32Array(1025),extra=new Float32Array(151);
+ for(const zoom of [1,.65]){
+ const p=pixels(source,zoom);
+ const a=await predict(ort,main,p,v.processor.image_mean,v.processor.image_std);
+ const b=await predict(ort,aux,p,[.485,.456,.406],[.229,.224,.225]);
+ a.forEach((s,i)=>{scores[i]=Math.max(scores[i],s)});
+ b.forEach((s,i)=>{const id=d[i]?.id;if(id>=1&&id<=151)extra[id-1]=Math.max(extra[id-1],s)});
+ }
+ // Auxiliary model only reranks species already supported by the full model.
+ const ranked=Array.from(scores,(s,i)=>({id:i+1,score:i<151?s*(.8+.4*extra[i]):s}));
+ ranked.sort((a,b)=>b.score-a.score);
+ return ranked[0].score>=.08?ranked.slice(0,5):null;
+ }finally{busy=false}
+}
+return {load,match};
+})();
